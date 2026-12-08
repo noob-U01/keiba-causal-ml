@@ -23,7 +23,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from keiba_causal_ml._time import to_jst_ns_int64
+from keiba_causal_ml._time import normalize_ts_series, to_jst_ns_int64
 
 
 DAY_NS = 86_400_000_000_000
@@ -203,7 +203,7 @@ class RetrospectiveJockeyAttributionEngine:
         work = df.copy().reset_index(drop=True)
         work["_orig_idx"] = np.arange(len(work), dtype=np.int64)
         work["_cutoff_ns"] = _to_ns(work["cutoff_ts"])
-        work["_day_ns"] = _to_ns(pd.to_datetime(work["race_date"]).dt.normalize())
+        work["_day_ns"] = to_jst_ns_int64(normalize_ts_series(work["race_date"]).dt.normalize())
         if "result_available_at" in work.columns:
             avail_ns = _to_ns(work["result_available_at"])
         else:

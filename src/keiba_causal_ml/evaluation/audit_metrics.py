@@ -7,6 +7,8 @@ from typing import Callable, Dict, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from keiba_causal_ml._time import normalize_ts_scalar, normalize_ts_series
+
 
 def race_win_nll(win_probs: np.ndarray, win_target: np.ndarray, eps: float = 1e-12) -> float:
     """Mean per-race Win NLL with exact dead-heat mean weighting."""
@@ -67,7 +69,7 @@ def day_block_bootstrap_roi_ci(
     """
     df = pd.DataFrame(
         {
-            "day": pd.Series(pd.to_datetime(race_dates)).dt.normalize().to_numpy(),
+            "day": normalize_ts_series(pd.Series(race_dates)).dt.normalize().to_numpy(),
             "stake": np.asarray(stake_yen, dtype=np.float64),
             "ret": np.asarray(return_yen, dtype=np.float64),
         }
@@ -100,7 +102,7 @@ def compute_net_account_metrics(
 ) -> Dict[str, object]:
     """Compute Net Profit, Net MDD (%), Net MDD (JPY), Annualized Calmar, Ex-Top3/5, and streak stats."""
     df = ledger.copy()
-    df["race_date"] = pd.to_datetime(df["race_date"])
+    df["race_date"] = normalize_ts_series(df["race_date"])
     sort_cols = ["race_date", "cutoff_ts", "race_id"] if "cutoff_ts" in df.columns else ["race_date", "race_id"]
     df = df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
 
@@ -210,8 +212,8 @@ def verify_prefix_poison_invariance(
     Corrupts all rows strictly at/after `cutoff_date` in `poison_cols` and asserts that
     predictions for all rows strictly BEFORE `cutoff_date` change by at most `atol` (default 0.0).
     """
-    cutoff = pd.Timestamp(cutoff_date)
-    dates = pd.to_datetime(df[date_col])
+    cutoff = normalize_ts_scalar(cutoff_date)
+    dates = normalize_ts_series(df[date_col])
     prefix_mask = (dates < cutoff).to_numpy()
     future_mask = (dates >= cutoff).to_numpy()
     if not prefix_mask.any() or not future_mask.any():
@@ -252,10 +254,10 @@ def verify_intraday_invariance(
     Corrupts later races on `target_day` (`cutoff_ts >= split_cutoff_ts`) and verifies that
     earlier races on the same day (`cutoff_ts < split_cutoff_ts`) are completely unaffected.
     """
-    day = pd.Timestamp(target_day).normalize()
-    split_ts = pd.Timestamp(split_cutoff_ts)
-    dates = pd.to_datetime(df["race_date"]).dt.normalize()
-    cutoffs = pd.to_datetime(df["cutoff_ts"])
+    day = normalize_ts_scalar(target_day).normalize()
+    split_ts = normalize_ts_scalar(split_cutoff_ts)
+    dates = normalize_ts_series(df["race_date"]).dt.normalize()
+    cutoffs = normalize_ts_series(df["cutoff_ts"])
 
     early_mask = ((dates == day) & (cutoffs < split_ts)).to_numpy()
     late_mask = ((dates == day) & (cutoffs >= split_ts)).to_numpy()

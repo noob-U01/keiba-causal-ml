@@ -62,7 +62,7 @@ def attach_model_disagreement(
     out = ensemble_df.copy()
     out["race_id"] = out["race_id"].astype(str)
     out["selection"] = out["selection"].astype(str)
-    out["race_date"] = pd.to_datetime(out["race_date"])
+    out["race_date"] = normalize_ts_series(out["race_date"])
     out["race_no"] = parse_race_number(out["race_id"])
 
     p_mean = np.clip(out["p_cal"].to_numpy(dtype=np.float64), 1e-6, 1.0 - 1e-6)

@@ -378,3 +378,42 @@ def test_stage_a_tz_aware_tokyo_timestamps() -> None:
     out = CausalSimplexBlender(min_fit_races=20).blend_expanding_monthly(meta_tz, {"m1": p1, "m2": p2}, y)
     assert out.blended_probs.shape == p1.shape
     assert np.allclose(out.blended_probs.sum(axis=1), 1.0, atol=1e-6)
+
+
+def test_stage_a_and_audit_utc_tz_aware_exact_jst_parity() -> None:
+    df_naive = _make_synthetic_jockey_df()
+    df_utc = df_naive.copy()
+    for col in ("race_date", "cutoff_ts", "result_available_at"):
+        # Localize as JST then convert to UTC (e.g. 2025-01-04 00:00 JST -> 2025-01-03 15:00+00:00 UTC!)
+        df_utc[col] = pd.to_datetime(df_utc[col]).dt.tz_localize("Asia/Tokyo").dt.tz_convert("UTC")
+
+    engine = RetrospectiveJockeyAttributionEngine(purge_minutes=5)
+    res_naive = engine.transform(df_naive)
+    res_utc = engine.transform(df_utc)
+    assert res_utc.audit["timestamp_violations"] == 0
+    assert np.allclose(res_utc.features.to_numpy(), res_naive.features.to_numpy(), atol=1e-12)
+
+    # Prefix-poison & intraday invariance also work seamlessly with UTC-localized inputs & JST/UTC cutoffs
+    def pipe(frame: pd.DataFrame) -> np.ndarray:
+        return engine.transform(frame).features.to_numpy(dtype=np.float64)
+
+    pp = verify_prefix_poison_invariance(
+        df_utc,
+        pipe,
+        cutoff_date=pd.Timestamp("2025-02-01", tz="Asia/Tokyo").tz_convert("UTC"),
+        poison_cols=["finish_pos", "speed_residual", "horse_rating_prior"],
+        atol=0.0,
+    )
+    assert pp["passed"] is True and pp["max_abs_err"] == 0.0
+
+    target_day_utc = pd.Timestamp("2025-02-08 00:00", tz="Asia/Tokyo").tz_convert("UTC")
+    split_utc = pd.Timestamp("2025-02-08 15:00", tz="Asia/Tokyo").tz_convert("UTC")
+    intra = verify_intraday_invariance(
+        df_utc,
+        pipe,
+        target_day=target_day_utc,
+        split_cutoff_ts=split_utc,
+        poison_cols=["finish_pos", "speed_residual", "horse_rating_prior"],
+        atol=0.0,
+    )
+    assert intra["passed"] is True and intra["max_abs_err"] == 0.0
