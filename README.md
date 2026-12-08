@@ -1,5 +1,7 @@
 # keiba-causal-ml
 
+[![CI](https://github.com/noob-U01/keiba-causal-ml/actions/workflows/ci.yml/badge.svg)](https://github.com/noob-U01/keiba-causal-ml/actions/workflows/ci.yml)
+
 中央競馬（JRA）のレース予測と、期待値にもとづく投票ルールを扱う2段階の機械学習パイプラインです。すべての処理に時刻制約をかけて未来情報のリークを防いでいます。このリポジトリには、その設計・実装と検証結果をまとめています。
 
 構成は、オッズを使わずに馬の能力と出走馬どうしの力関係を推定する **Stage A** と、発走前の時点オッズ（**発走10分前・5分前・3分前**）を取り込み、直近12ヶ月のデータで四半期ごとに再学習・校正する **Stage B** の2段です。依存ライブラリは Apache-2.0 / MIT / BSD-3 ライセンスのものだけで、JRA-VAN のデータや学習済みの重みは含みません。
