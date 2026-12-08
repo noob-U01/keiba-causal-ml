@@ -6,7 +6,7 @@
 
 構成は、オッズを使わずに馬の能力と出走馬どうしの力関係を推定する **Stage A** と、発走前の時点オッズ（**発走10分前・5分前・3分前**）を取り込み、直近12ヶ月のデータで四半期ごとに再学習・校正する **Stage B** の2段です。依存ライブラリは Apache-2.0 / MIT / BSD-3 ライセンスのものだけで、JRA-VAN のデータや学習済みの重みは含みません。
 
-![アーキテクチャ全体像](docs/figures/architecture.svg)
+![アーキテクチャ全体像](docs/figures/architecture.png)
 
 ---
 
@@ -151,7 +151,7 @@ keiba-causal-ml/
 ├── docs/
 │   ├── SCHEMAS.md                  # 各モジュールの入力 DataFrame カラム・テンソル形状仕様
 │   └── figures/
-│       ├── architecture.svg
+│       ├── architecture.png
 │       ├── ability_vs_lgb.png
 │       ├── equity_and_drawdown.png
 │       └── antipeaky_robustness.png
