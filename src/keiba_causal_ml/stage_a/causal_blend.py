@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
+from keiba_causal_ml._time import normalize_ts_series
+
 
 def verify_stage_a_clocks(
     meta_df: pd.DataFrame,
@@ -25,16 +27,16 @@ def verify_stage_a_clocks(
     if missing:
         raise ValueError(f"Missing required clock columns: {sorted(missing)}")
 
-    t_teacher = pd.to_datetime(meta_df["model_max_teacher"])
-    t_freeze = pd.to_datetime(meta_df["model_freeze"])
-    t_cutoff = pd.to_datetime(meta_df["cutoff_ts"])
+    t_teacher = normalize_ts_series(meta_df["model_max_teacher"])
+    t_freeze = normalize_ts_series(meta_df["model_freeze"])
+    t_cutoff = normalize_ts_series(meta_df["cutoff_ts"])
     purge = pd.Timedelta(minutes=int(purge_minutes))
 
     v_teacher = int((t_teacher + purge > t_freeze).sum())
     v_freeze = int((t_freeze > t_cutoff).sum())
     v_issue = 0
     if "simulated_issue_at" in meta_df.columns:
-        t_issue = pd.to_datetime(meta_df["simulated_issue_at"])
+        t_issue = normalize_ts_series(meta_df["simulated_issue_at"])
         v_issue = int((t_issue != t_cutoff).sum())
 
     total = v_teacher + v_freeze + v_issue
@@ -140,10 +142,10 @@ class CausalSimplexBlender:
         # Shape [N_races, K]: sum_o target_norm[r, o] * P[k, r, o]
         race_hit_p = np.einsum("ro,kro->rk", target_norm, stacked)
 
-        dates = pd.to_datetime(race_meta["race_date"])
+        dates = normalize_ts_series(race_meta["race_date"])
         months = dates.dt.to_period("M")
         avail = (
-            pd.to_datetime(race_meta["label_available_at"])
+            normalize_ts_series(race_meta["label_available_at"])
             if "label_available_at" in race_meta.columns
             else dates + pd.Timedelta(days=1)
         )

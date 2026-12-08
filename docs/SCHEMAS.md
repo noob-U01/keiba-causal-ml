@@ -107,7 +107,7 @@
 | `feature_cols` | `float` | ※2 | `fit_predict_with_adapter` に渡す特徴量列群（Stage A 確率＋オッズ系特徴など） |
 
 ※1：`calibrate_member_stream` のみ必須。 ※2：`fit_predict_with_adapter` のみ必須。  
-※時刻カラム（`race_date`, `cutoff_ts`, `label_available_at`, `p_raw_fit_at`, `p_raw_ready_at`, `quarter_starts`）はタイムゾーンなしの日本時間（tz-naive JST）を標準とします。`Asia/Tokyo` や UTC などタイムゾーン付きの時刻を渡した場合も、`QuarterlySlidingStageB` 内部で日本時間へ変換してタイムゾーンを外したうえで比較するため、型不一致エラーは起きません。
+※時刻カラム（`race_date`, `cutoff_ts`, `label_available_at`, `result_available_at`, `model_freeze`, `model_max_teacher`, `p_raw_fit_at`, `p_raw_ready_at`, `quarter_starts`）はタイムゾーンなしの日本時間（tz-naive JST）を標準とします。`Asia/Tokyo` や UTC などタイムゾーン付きの時刻を渡した場合も、Stage A・Stage B・Policy 全モジュールの共通ヘルパーで日本時間へ変換してタイムゾーンを外したうえで比較するため、型不一致エラーは起きません。
 
 ### 出力 DataFrame カラム
 
@@ -122,7 +122,7 @@
 ### 発走前フィルター（`attach_model_disagreement` / `build_blend_a_tickets`）
 
 - 確定結果カラム（`return_yen`, `profit_yen`, `label_win`, `refunded`, `finish_pos`, `return_mult`, `payout_yen`）が1列でも含まれていると、`ValueError` で即座に停止します。
-- `build_blend_a_tickets` は馬連候補（`er_cal`, `disagree_ratio`）と単複候補（`er_model` または `er_cal`）を受け取り、`1R〜max_race_no`（既定 `9R`）と前日までの予測差75%点フィルターを適用して `ticket_leg`, `stake_yen` を付与した投票予定表を返します。
+- `build_blend_a_tickets` は馬連候補（`er_cal`, `disagree_ratio`, 任意で `p_cal`）と単複候補（`er_model` または `er_cal`）を受け取り、`1R〜max_race_no`（既定 `9R`）、馬連の前日までの予測差75%点フィルター・`p_cal >= 0.005`・`odds <= 200.0`、単複の1レースあたり上位 `winplace_max_per_race` 点（既定 `2`）を適用して `ticket_leg`, `stake_yen` を付与した投票予定表を返します。
 
 ### 資金シミュレータ（`simulate_bankroll`）
 
@@ -134,4 +134,4 @@
 | `return_mult` | `float` | ○ | 1円あたり確定払戻倍率 |
 | `refunded` | `bool` | △ | `True` のとき払戻=`stake`（純損益 `0`）。既定（`restore_refund_budget_intraday=False`）では当日の使用済み日次枠は戻さず、その日の終了時に週次枠のみ戻す（同日レースへの先読み防止）。当日中に即時戻したい場合は `restore_refund_budget_intraday=True` を指定 |
 
-出力に追記されるカラム：`sim_stake_yen`, `sim_return_yen`, `sim_refunded`, `sim_fee_yen`, `sim_unbilled_gap_fees_yen`, `sim_net_balance_yen`。既定は `monthly_fee_yen=0.0`（馬券収支のみ）です。毎月の固定費を差し引いて試算したい場合だけ `monthly_fee_yen > 0` を指定してください（`charge_empty_months=True` のときは最終購入月のあとに購入ゼロの月が続いても `end_month` まで最終行へ合算して差し引き、`compute_net_account_metrics(n_months=...)` の結果と1円単位で一致します）。
+出力に追記されるカラム：`sim_stake_yen`, `sim_return_yen`, `sim_refunded`, `sim_fee_yen`, `sim_unbilled_gap_fees_yen`, `sim_net_balance_yen`。既定は `monthly_fee_yen=0.0`（馬券収支のみ）・`allow_negative_balance=True`（定額バックテスト比較用）です。残高不足時に定額購入を自動停止したい場合は `allow_negative_balance=False` を指定します。毎月の固定費を差し引いて試算したい場合だけ `monthly_fee_yen > 0` を指定してください（`charge_empty_months=True` のときは最終購入月のあとに購入ゼロの月が続いても `end_month` まで最終行へ合算して差し引き、`compute_net_account_metrics(n_months=...)` の結果と1円単位で一致します）。

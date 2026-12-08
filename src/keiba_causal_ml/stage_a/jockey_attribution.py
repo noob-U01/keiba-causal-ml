@@ -23,6 +23,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from keiba_causal_ml._time import to_jst_ns_int64
+
 
 DAY_NS = 86_400_000_000_000
 
@@ -38,7 +40,7 @@ CORE_JOCKEY_FEATURE_COLS: List[str] = [
 
 
 def _to_ns(series: pd.Series) -> np.ndarray:
-    return pd.to_datetime(series, errors="coerce").astype("datetime64[ns]").astype("int64").to_numpy()
+    return to_jst_ns_int64(series)
 
 
 def _next_day_ns(day_ns: int) -> int:

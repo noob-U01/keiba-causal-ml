@@ -340,3 +340,41 @@ def test_jockey_attribution_clipping_and_config() -> None:
     assert res.audit["inf_count"] == 0
     vals = res.features.to_numpy(dtype=np.float64)
     assert np.all(np.abs(vals) <= 4.0 + 1e-12)
+
+
+def test_stage_a_tz_aware_tokyo_timestamps() -> None:
+    df = _make_synthetic_jockey_df()
+    for col in ("race_date", "cutoff_ts", "result_available_at"):
+        df[col] = pd.to_datetime(df[col]).dt.tz_localize("Asia/Tokyo")
+
+    engine = RetrospectiveJockeyAttributionEngine(purge_minutes=5)
+    res_tz = engine.transform(df)
+    assert res_tz.audit["timestamp_violations"] == 0
+    assert res_tz.audit["nan_count"] == 0
+
+    # Matches tz-naive output bit-for-bit
+    res_naive = engine.transform(_make_synthetic_jockey_df())
+    assert np.allclose(res_tz.features.to_numpy(), res_naive.features.to_numpy(), atol=1e-12)
+
+    # verify_stage_a_clocks + CausalSimplexBlender accept tz-aware Asia/Tokyo inputs cleanly
+    dates_tz = pd.date_range("2025-01-05", periods=90, freq="D", tz="Asia/Tokyo")
+    meta_tz = pd.DataFrame(
+        {
+            "race_date": dates_tz,
+            "model_max_teacher": dates_tz - pd.Timedelta(days=1),
+            "model_freeze": dates_tz - pd.Timedelta(hours=1),
+            "cutoff_ts": dates_tz + pd.Timedelta(hours=10),
+            "label_available_at": dates_tz + pd.Timedelta(days=1),
+        }
+    )
+    chk = verify_stage_a_clocks(meta_tz, purge_minutes=5)
+    assert chk["violations"] == 0
+
+    rng = np.random.default_rng(7)
+    p1 = rng.dirichlet(np.ones(4), size=len(meta_tz))
+    p2 = rng.dirichlet(np.ones(4), size=len(meta_tz))
+    y = np.zeros_like(p1)
+    y[np.arange(len(meta_tz)), rng.integers(0, 4, size=len(meta_tz))] = 1.0
+    out = CausalSimplexBlender(min_fit_races=20).blend_expanding_monthly(meta_tz, {"m1": p1, "m2": p2}, y)
+    assert out.blended_probs.shape == p1.shape
+    assert np.allclose(out.blended_probs.sum(axis=1), 1.0, atol=1e-6)

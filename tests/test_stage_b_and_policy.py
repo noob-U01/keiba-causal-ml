@@ -410,3 +410,61 @@ def test_bankroll_refunded_budget_restoration_and_empty_month_fee_parity() -> No
         refunded_col="sim_refunded",
     )
     assert sim_gap["sim_net_balance_yen"].iloc[-1] == pytest.approx(net["final_net_balance_yen"])
+
+
+def test_blend_a_filters_and_flat_bankroll_floor() -> None:
+    # 1. Quinella min_p (0.005) and max_odds (200.0) + Win+Place max_per_race (2)
+    q_cand = pd.DataFrame(
+        {
+            "race_id": ["9999010505010101", "9999010505010102", "9999010505010103"],
+            "race_date": pd.to_datetime(["2025-01-05"] * 3),
+            "selection": ["0102", "0304", "0506"],
+            "odds": [50.0, 250.0, 150.0],  # row 1 > 200.0 -> rejected
+            "p_cal": [0.03, 0.01, 0.004],  # row 2 < 0.005 -> rejected
+            "er_cal": [1.50, 2.50, 1.20],
+            "disagree_ratio": [0.1, 0.1, 0.1],
+        }
+    )
+    wp_cand = pd.DataFrame(
+        {
+            "race_id": ["9999010505010101"] * 4,
+            "race_date": pd.to_datetime(["2025-01-05"] * 4),
+            "selection": ["01", "02", "03", "04"],
+            "odds": [5.0, 6.0, 7.0, 8.0],
+            "er_model": [1.10, 1.35, 1.25, 1.15],
+        }
+    )
+    slate = build_blend_a_tickets(
+        q_cand,
+        wp_cand,
+        min_past_samples=100,  # skip agree cutoff on 3 synthetic rows
+        quinella_min_p=0.005,
+        quinella_max_odds=200.0,
+        winplace_max_per_race=2,
+    )
+    q_out = slate.loc[slate["ticket_leg"] == "quinella_satellite"]
+    wp_out = slate.loc[slate["ticket_leg"] == "winplace_core"]
+    assert list(q_out["selection"]) == ["0102"]
+    assert sorted(wp_out["selection"].tolist()) == ["02", "03"]  # top 2 by er_model (1.35, 1.25)
+
+    # 2. Flat bankroll floor (allow_negative_balance=False) prevents overdraft strictly from start-of-day cash
+    tickets = pd.DataFrame(
+        {
+            "race_id": ["9999010505010101", "9999010505010102", "9999010505010103"],
+            "race_date": pd.to_datetime(["2025-01-05"] * 3),
+            "cutoff_ts": pd.to_datetime(["2025-01-05 10:00", "2025-01-05 11:00", "2025-01-05 12:00"]),
+            "return_mult": [0.0, 0.0, 0.0],
+            "refunded": [False, False, False],
+        }
+    )
+    sim_floor = simulate_bankroll(
+        tickets,
+        BankrollConfig(
+            initial_bankroll_yen=600.0,
+            mode="flat",
+            flat_stake_yen=300,
+            allow_negative_balance=False,
+        ),
+    )
+    assert sim_floor["sim_stake_yen"].tolist() == [300.0, 300.0, 0.0]
+    assert sim_floor["sim_net_balance_yen"].iloc[-1] == pytest.approx(0.0)

@@ -8,6 +8,8 @@ from typing import Dict, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from keiba_causal_ml._time import normalize_ts_series
+
 
 FORBIDDEN_OUTCOME_COLS = frozenset(
     {
@@ -113,7 +115,7 @@ def compute_causal_agreement_gate(
     if "disagree_ratio" not in df.columns or "race_date" not in df.columns:
         raise ValueError("Expected 'disagree_ratio' and 'race_date' columns")
 
-    dates = pd.to_datetime(df["race_date"]).dt.normalize()
+    dates = normalize_ts_series(df["race_date"]).dt.normalize()
     ratios = df["disagree_ratio"].to_numpy(dtype=np.float64)
     keep = np.ones(len(df), dtype=bool)
     thresholds = np.full(len(df), np.inf, dtype=np.float64)
@@ -140,11 +142,18 @@ def build_blend_a_tickets(
     agree_quantile: float = 0.75,
     min_past_samples: int = 30,
     flat_stake_yen: int = 300,
+    quinella_min_p: float = 0.005,
+    quinella_max_odds: float = 200.0,
+    winplace_max_per_race: int = 2,
 ) -> pd.DataFrame:
     """Build the unified BLEND A ticket slate (Win+Place Core + Quinella Satellite, flat stake).
 
     Both legs restrict execution to races `1R..max_race_no` (default 1R-9R).
-    Quinella leg additionally applies the strictly causal `< race_date` model-agreement gate.
+    Quinella leg applies the strictly causal `< race_date` model-agreement gate (`agree_quantile`),
+    `er_cal >= quinella_min_er`, `p_cal >= quinella_min_p` (when `p_cal` is present), and
+    `odds <= quinella_max_odds`.
+    Win+Place Core leg applies `er >= winplace_min_er` and caps selections to the top
+    `winplace_max_per_race` entries by expected return per race (and per `pool` if present).
     """
     q = quinella_candidates.copy()
     if "race_no" not in q.columns:
@@ -156,7 +165,17 @@ def build_blend_a_tickets(
     )
     q["agree_pass"] = q_agree
     q["agree_threshold"] = q_tau
-    q_sel = q.loc[(q["race_no"] <= int(max_race_no)) & q["agree_pass"] & (q["er_cal"] >= float(quinella_min_er))].copy()
+    q_mask = (
+        (q["race_no"] >= 1)
+        & (q["race_no"] <= int(max_race_no))
+        & q["agree_pass"]
+        & (q["er_cal"] >= float(quinella_min_er))
+    )
+    if "p_cal" in q.columns:
+        q_mask = q_mask & (q["p_cal"].to_numpy(dtype=np.float64) >= float(quinella_min_p))
+    if "odds" in q.columns:
+        q_mask = q_mask & (q["odds"].to_numpy(dtype=np.float64) <= float(quinella_max_odds))
+    q_sel = q.loc[q_mask].copy()
     q_sel["ticket_leg"] = "quinella_satellite"
     q_sel["stake_yen"] = int(flat_stake_yen)
 
@@ -164,7 +183,17 @@ def build_blend_a_tickets(
     if "race_no" not in wp.columns:
         wp["race_no"] = parse_race_number(wp["race_id"])
     er_col = "er_model" if "er_model" in wp.columns else "er_cal"
-    wp_sel = wp.loc[(wp["race_no"] <= int(max_race_no)) & (wp[er_col] >= float(winplace_min_er))].copy()
+    wp_sel = wp.loc[
+        (wp["race_no"] >= 1) & (wp["race_no"] <= int(max_race_no)) & (wp[er_col] >= float(winplace_min_er))
+    ].copy()
+    if not wp_sel.empty and int(winplace_max_per_race) > 0:
+        grp_cols = ["race_id", "pool"] if "pool" in wp_sel.columns else ["race_id"]
+        wp_sel = (
+            wp_sel.sort_values(grp_cols + [er_col, "selection"], ascending=[True] * len(grp_cols) + [False, True], kind="mergesort")
+            .groupby(grp_cols, sort=False, group_keys=False)
+            .head(int(winplace_max_per_race))
+            .copy()
+        )
     wp_sel["ticket_leg"] = "winplace_core"
     wp_sel["stake_yen"] = int(flat_stake_yen)
 
@@ -196,6 +225,7 @@ class BankrollConfig:
     start_month: Optional[str] = None
     end_month: Optional[str] = None
     restore_refund_budget_intraday: bool = False
+    allow_negative_balance: bool = True
 
 
 def simulate_bankroll(
@@ -228,7 +258,9 @@ def simulate_bankroll(
         return pd.DataFrame()
 
     df = settled_tickets.copy()
-    df["race_date"] = pd.to_datetime(df["race_date"])
+    df["race_date"] = normalize_ts_series(df["race_date"])
+    if "cutoff_ts" in df.columns:
+        df["cutoff_ts"] = normalize_ts_series(df["cutoff_ts"])
     sort_cols = ["race_date", "cutoff_ts", "race_id"] if "cutoff_ts" in df.columns else ["race_date", "race_id"]
     df = df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
 
@@ -295,9 +327,13 @@ def simulate_bankroll(
 
         first_in_day = True
         day_refunded_stake = 0.0
+        day_cash_rem = max(0.0, sod_bal - curr_fee_today)
         for idx, row in grp.iterrows():
             if config.mode == "flat":
-                stake = float(config.flat_stake_yen)
+                if config.allow_negative_balance or day_cash_rem >= float(config.flat_stake_yen):
+                    stake = float(config.flat_stake_yen)
+                else:
+                    stake = 0.0
             elif config.mode == "ratchet_volcap":
                 step_yen = max(1.0, config.hwm_milestone_step * config.initial_bankroll_yen)
                 milestones = int(max(0.0, (hwm - config.initial_bankroll_yen) // step_yen))
@@ -315,6 +351,7 @@ def simulate_bankroll(
             else:
                 raise ValueError(f"Unknown bankroll mode: {config.mode}")
 
+            day_cash_rem = max(0.0, day_cash_rem - stake)
             day_budget = max(0.0, day_budget - stake)
             wk_budget = max(0.0, wk_budget - stake)
             day_spent[day_key] = day_spent.get(day_key, 0.0) + stake

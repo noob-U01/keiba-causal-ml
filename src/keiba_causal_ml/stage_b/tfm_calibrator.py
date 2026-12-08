@@ -23,25 +23,12 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
+from keiba_causal_ml._time import normalize_ts_scalar as _normalize_ts_scalar
+from keiba_causal_ml._time import normalize_ts_series as _normalize_ts_series
+
 
 def _clip_prob(p: np.ndarray, eps: float = 1e-6) -> np.ndarray:
     return np.clip(np.asarray(p, dtype=np.float64), eps, 1.0 - eps)
-
-
-def _normalize_ts_series(series: pd.Series, *, errors: str = "raise") -> pd.Series:
-    """Normalize datetime Series to tz-naive JST so tz-aware and tz-naive inputs never clash."""
-    dt = pd.to_datetime(series, errors=errors)
-    if getattr(dt.dtype, "tz", None) is not None:
-        dt = dt.dt.tz_convert("Asia/Tokyo").dt.tz_localize(None)
-    return dt
-
-
-def _normalize_ts_scalar(ts: object) -> pd.Timestamp:
-    """Normalize scalar timestamp to tz-naive JST."""
-    t = pd.Timestamp(ts)
-    if t.tzinfo is not None:
-        t = t.tz_convert("Asia/Tokyo").tz_localize(None)
-    return t
 
 
 def _logit(p: np.ndarray) -> np.ndarray:
