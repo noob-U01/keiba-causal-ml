@@ -1,0 +1,37 @@
+# Python build & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+.venv/
+venv/
+
+# Proprietary data & trained artifacts (NEVER commit)
+*.parquet
+*.duckdb
+*.duckdb.wal
+*.jsonl
+*.csv
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.pkl
+*.joblib
+*.onnx
+data/
+artifacts/
+checkpoints/
+outputs/
+
+# Secrets & local env
+.env
+.env.*
+*token*.json
+*credentials*.json
+.safety_extra_patterns.json
