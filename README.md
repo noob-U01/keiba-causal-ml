@@ -144,9 +144,10 @@ keiba-causal-ml/
 ├── LICENSE
 ├── THIRD_PARTY_NOTICES.md
 ├── pyproject.toml
+├── .github/workflows/
+│   └── ci.yml                      # GitHub Actions CI（Python 3.11/3.12 でテスト・E2E・安全性検査を実行）
 ├── docs/
 │   ├── SCHEMAS.md                  # 各モジュールの入力 DataFrame カラム・テンソル形状仕様
-│   ├── ci.workflow.example.yml     # GitHub Actions 用の CI テンプレート（.github/workflows/ci.yml へ配置して利用）
 │   └── figures/
 │       ├── architecture.svg
 │       ├── ability_vs_lgb.png
