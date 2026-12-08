@@ -56,8 +56,8 @@
     <text x="414" y="104" class="card-hdr">Stage B：市場校正（四半期12ヶ月窓）</text>
   </g>
   <rect x="412" y="128" width="296" height="50" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
-  <text x="424" y="147" class="item-t">入力：Stage A確率＋発走10分前オッズ</text>
-  <text x="424" y="165" class="item-d">発走10分前オッズ（保守比較：発走12分前オッズ）</text>
+  <text x="424" y="147" class="item-t">入力：Stage A確率＋発走前オッズ（10 / 5 / 3分前）</text>
+  <text x="424" y="165" class="item-d">発走10分前・5分前・3分前で各時刻ネイティブ学習</text>
 
   <rect x="412" y="188" width="296" height="50" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
   <text x="424" y="207" class="item-t">TabICLv2 ＋ Mitra-v2 (Apache-2.0)</text>
