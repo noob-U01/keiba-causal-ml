@@ -195,6 +195,7 @@ class BankrollConfig:
     charge_empty_months: bool = True
     start_month: Optional[str] = None
     end_month: Optional[str] = None
+    restore_refund_budget_intraday: bool = False
 
 
 def simulate_bankroll(
@@ -206,8 +207,11 @@ def simulate_bankroll(
     Required columns: `race_id`, `race_date`, `return_mult` (realized payout per 1 yen staked).
     Optional column: `refunded` (bool). When `refunded=True`:
       - realized return equals `stake` (net P&L = 0.0 regardless of `return_mult`), and
-      - the refunded stake is restored to daily/weekly risk budgets so scratched/cancelled
-        tickets do not permanently consume risk caps.
+      - by default (`restore_refund_budget_intraday=False`), the committed intraday daily
+        risk slot remains consumed (preventing concurrent/same-day races from reusing an
+        unconfirmed post-time refund) while the refunded stake is restored to `week_spent`
+        at end-of-day for subsequent race days in the same week. Set
+        `restore_refund_budget_intraday=True` to restore daily/weekly caps immediately.
 
     Continuous calendar-month billing (`charge_empty_months=True`):
       - Builds `pd.period_range(first_ym, last_ym, freq="M")` spanning `[start_month or first bet,
@@ -290,6 +294,7 @@ def simulate_bankroll(
         wk_budget = max(0.0, config.weekly_cap_frac * sod_bal - week_spent.get(wk, 0.0))
 
         first_in_day = True
+        day_refunded_stake = 0.0
         for idx, row in grp.iterrows():
             if config.mode == "flat":
                 stake = float(config.flat_stake_yen)
@@ -316,12 +321,15 @@ def simulate_bankroll(
             week_spent[wk] = week_spent.get(wk, 0.0) + stake
 
             if is_refunded[idx]:
-                # Scratched / cancelled ticket: return exact stake and restore risk budgets
+                # Scratched / cancelled ticket: return exact stake (net P&L = 0)
                 ret_yen = stake
-                day_budget += stake
-                wk_budget += stake
-                day_spent[day_key] = max(0.0, day_spent[day_key] - stake)
-                week_spent[wk] = max(0.0, week_spent[wk] - stake)
+                if config.restore_refund_budget_intraday:
+                    day_budget += stake
+                    wk_budget += stake
+                    day_spent[day_key] = max(0.0, day_spent[day_key] - stake)
+                    week_spent[wk] = max(0.0, week_spent[wk] - stake)
+                else:
+                    day_refunded_stake += stake
             else:
                 ret_mult = float(row["return_mult"])
                 ret_yen = stake * ret_mult
@@ -334,7 +342,11 @@ def simulate_bankroll(
             net_bals[idx] = bal
             first_in_day = False
 
-    # Deduct any trailing unbet calendar months up to end_month
+        # Strictly causal end-of-day weekly budget restoration for post-time refunds
+        if day_refunded_stake > 0.0:
+            week_spent[wk] = max(0.0, week_spent[wk] - day_refunded_stake)
+
+    # Deduct any trailing unbet calendar months up to end_month (0 yen when monthly_fee_yen=0)
     if config.charge_empty_months:
         trailing = [m for m in calendar_months if m not in billed_months]
         if trailing:

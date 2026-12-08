@@ -299,36 +299,81 @@ def test_stage_b_causal_p_raw_timestamp_guard_and_adapter_wiring() -> None:
     assert pp["max_abs_err"] == 0.0
 
 
+def test_stage_b_tz_aware_tokyo_timestamps() -> None:
+    df = _make_synthetic_stage_b_df()
+    df["log_base_p"] = np.log(np.clip(df["base_p"].to_numpy(float), 1e-4, 0.99))
+    df["f_diff"] = df["p_tab"] - df["base_p"]
+    for col in ("race_date", "cutoff_ts", "label_available_at"):
+        df[col] = pd.to_datetime(df[col]).dt.tz_localize("Asia/Tokyo")
+    q_starts = [
+        pd.Timestamp("2025-01-01", tz="Asia/Tokyo"),
+        pd.Timestamp("2025-04-01", tz="Asia/Tokyo"),
+        pd.Timestamp("2025-07-01", tz="Asia/Tokyo"),
+    ]
+    stage_b = QuarterlySlidingStageB(window_months=12, min_train_rows=30)
+    cal_tz, logs_tz = stage_b.fit_predict_with_adapter(
+        df, ["log_base_p", "f_diff"], LogisticRegression(C=1.0, max_iter=500), q_starts, tag="tz_tokyo"
+    )
+    assert len(logs_tz) == 3
+    assert len(cal_tz) > 0
+    assert cal_tz["mu_cal"].notna().all()
+
+    # Tz-aware causal violation must still raise ValueError (not TypeError)
+    bad_tz = df.copy()
+    bad_tz["p_raw_ready_at"] = bad_tz["cutoff_ts"]
+    bad_tz.loc[bad_tz.index[3], "p_raw_ready_at"] = bad_tz.loc[bad_tz.index[3], "cutoff_ts"] + pd.Timedelta(seconds=1)
+    with pytest.raises(ValueError, match="Causal OOF violation in 'p_raw_ready_at'"):
+        stage_b.calibrate_member_stream(bad_tz, "p_tab", q_starts, tag="tz_leaky")
+
+
 def test_bankroll_refunded_budget_restoration_and_empty_month_fee_parity() -> None:
-    # 1. Refunded ticket returns stake (net P&L = 0 regardless of return_mult) and restores day/week budget
-    same_day = pd.DataFrame(
+    # 1a. Default strictly causal EOD refund restoration: same-day slot stays consumed,
+    #     while weekly budget is restored at end-of-day for the next race day in the same ISO week.
+    weekend = pd.DataFrame(
         {
-            "race_id": ["9999010505010101", "9999010505010102"],
-            "race_date": pd.to_datetime(["2025-01-05", "2025-01-05"]),
-            "cutoff_ts": pd.to_datetime(["2025-01-05 10:00", "2025-01-05 11:00"]),
-            "return_mult": [99.0, 0.0],
-            "refunded": [True, False],
+            "race_id": ["9999010405010101", "9999010405010102", "9999010505010201"],
+            "race_date": pd.to_datetime(["2025-01-04", "2025-01-04", "2025-01-05"]),
+            "cutoff_ts": pd.to_datetime(["2025-01-04 10:00", "2025-01-04 11:00", "2025-01-05 10:00"]),
+            "return_mult": [99.0, 0.0, 0.0],
+            "refunded": [True, False, False],
         }
     )
-    cfg_cap = BankrollConfig(
+    cfg_eod = BankrollConfig(
         initial_bankroll_yen=100_000.0,
         mode="ratchet_volcap",
         base_unit_frac=0.02,  # 2,000 yen per ticket
-        daily_cap_frac=0.02,  # exactly 2,000 yen daily cap -> only 1 non-refunded ticket fits!
-        weekly_cap_frac=0.02,
+        daily_cap_frac=0.02,  # 2,000 yen daily cap
+        weekly_cap_frac=0.02,  # 2,000 yen weekly cap
         max_bet_yen=5_000,
         monthly_fee_yen=0.0,
     )
-    sim_ref = simulate_bankroll(same_day, cfg_cap)
-    assert bool(sim_ref["sim_refunded"].iloc[0]) is True
-    assert bool(sim_ref["sim_refunded"].iloc[1]) is False
-    # Ticket 0 refunded -> return equals stake (2000), net P&L = 0, budget restored for Ticket 1!
-    assert sim_ref["sim_stake_yen"].iloc[0] == pytest.approx(2_000.0)
-    assert sim_ref["sim_return_yen"].iloc[0] == pytest.approx(2_000.0)
-    assert sim_ref["sim_net_balance_yen"].iloc[0] == pytest.approx(100_000.0)
-    # Ticket 1 gets full 2,000 yen stake (was NOT starved by refunded Ticket 0)
-    assert sim_ref["sim_stake_yen"].iloc[1] == pytest.approx(2_000.0)
-    assert sim_ref["sim_net_balance_yen"].iloc[1] == pytest.approx(98_000.0)
+    sim_eod = simulate_bankroll(weekend, cfg_eod)
+    # Ticket 0 (Sat R1) refunded -> return equals stake (2000), net P&L = 0
+    assert bool(sim_eod["sim_refunded"].iloc[0]) is True
+    assert sim_eod["sim_stake_yen"].iloc[0] == pytest.approx(2_000.0)
+    assert sim_eod["sim_return_yen"].iloc[0] == pytest.approx(2_000.0)
+    assert sim_eod["sim_net_balance_yen"].iloc[0] == pytest.approx(100_000.0)
+    # Ticket 1 (Sat R2, same day) does NOT reuse unconfirmed intraday refund slot -> stake = 0
+    assert sim_eod["sim_stake_yen"].iloc[1] == pytest.approx(0.0)
+    # Ticket 2 (Sun R1, next day same ISO week) gets weekly budget restored after Sat EOD -> full 2,000 yen
+    assert sim_eod["sim_stake_yen"].iloc[2] == pytest.approx(2_000.0)
+    assert sim_eod["sim_net_balance_yen"].iloc[2] == pytest.approx(98_000.0)
+
+    # 1b. Opt-in immediate intraday restoration (`restore_refund_budget_intraday=True`)
+    cfg_intraday = BankrollConfig(
+        initial_bankroll_yen=100_000.0,
+        mode="ratchet_volcap",
+        base_unit_frac=0.02,
+        daily_cap_frac=0.02,
+        weekly_cap_frac=0.02,
+        max_bet_yen=5_000,
+        monthly_fee_yen=0.0,
+        restore_refund_budget_intraday=True,
+    )
+    sim_intra = simulate_bankroll(weekend.iloc[:2].copy(), cfg_intraday)
+    assert sim_intra["sim_stake_yen"].iloc[0] == pytest.approx(2_000.0)
+    assert sim_intra["sim_stake_yen"].iloc[1] == pytest.approx(2_000.0)
+    assert sim_intra["sim_net_balance_yen"].iloc[1] == pytest.approx(98_000.0)
 
     # 2. Empty intervening month (Feb 2025) + trailing empty month (Apr 2025) exact fee parity
     gapped = pd.DataFrame(

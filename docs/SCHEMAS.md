@@ -105,7 +105,8 @@
 | `p_raw_fit_at` / `p_raw_ready_at` | `datetime64` | △ | 列がある場合は、全行で `<= cutoff_ts` を満たすか検証（違反時は `ValueError`） |
 | `feature_cols` | `float` | ※2 | `fit_predict_with_adapter` に渡す特徴量列群（Stage A 確率＋オッズ系特徴など） |
 
-※1：`calibrate_member_stream` のみ必須。 ※2：`fit_predict_with_adapter` のみ必須。
+※1：`calibrate_member_stream` のみ必須。 ※2：`fit_predict_with_adapter` のみ必須。  
+※時刻カラム（`race_date`, `cutoff_ts`, `label_available_at`, `p_raw_fit_at`, `p_raw_ready_at`, `quarter_starts`）はタイムゾーンなしの日本時間（tz-naive JST）を標準とします。`Asia/Tokyo` や UTC などタイムゾーン付きの時刻を渡した場合も、`QuarterlySlidingStageB` 内部で日本時間へ変換してタイムゾーンを外したうえで比較するため、型不一致エラーは起きません。
 
 ### 出力 DataFrame カラム
 
@@ -130,6 +131,6 @@
 | `race_date` | `datetime64` | ○ | 開催日 |
 | `cutoff_ts` | `datetime64` | △ | 同一日内の時系列ソートキー |
 | `return_mult` | `float` | ○ | 1円あたり確定払戻倍率 |
-| `refunded` | `bool` | △ | `True` のとき払戻=`stake`（純損益 `0`）とし、使った日次・週次の上限枠も元に戻す |
+| `refunded` | `bool` | △ | `True` のとき払戻=`stake`（純損益 `0`）。既定（`restore_refund_budget_intraday=False`）では当日の使用済み日次枠は戻さず、その日の終了時に週次枠のみ戻す（同日レースへの先読み防止）。当日中に即時戻したい場合は `restore_refund_budget_intraday=True` を指定 |
 
-出力に追記されるカラム：`sim_stake_yen`, `sim_return_yen`, `sim_refunded`, `sim_fee_yen`, `sim_unbilled_gap_fees_yen`, `sim_net_balance_yen`。既定は `monthly_fee_yen=0.0`（馬券収支のみ）です。毎月の固定費を差し引いて試算したい場合だけ `monthly_fee_yen > 0` を指定してください（`charge_empty_months=True` にすると、`compute_net_account_metrics(n_months=...)` の結果と1円単位で一致します）。
+出力に追記されるカラム：`sim_stake_yen`, `sim_return_yen`, `sim_refunded`, `sim_fee_yen`, `sim_unbilled_gap_fees_yen`, `sim_net_balance_yen`。既定は `monthly_fee_yen=0.0`（馬券収支のみ）です。毎月の固定費を差し引いて試算したい場合だけ `monthly_fee_yen > 0` を指定してください（`charge_empty_months=True` のときは最終購入月のあとに購入ゼロの月が続いても `end_month` まで最終行へ合算して差し引き、`compute_net_account_metrics(n_months=...)` の結果と1円単位で一致します）。

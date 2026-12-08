@@ -28,6 +28,22 @@ def _clip_prob(p: np.ndarray, eps: float = 1e-6) -> np.ndarray:
     return np.clip(np.asarray(p, dtype=np.float64), eps, 1.0 - eps)
 
 
+def _normalize_ts_series(series: pd.Series, *, errors: str = "raise") -> pd.Series:
+    """Normalize datetime Series to tz-naive JST so tz-aware and tz-naive inputs never clash."""
+    dt = pd.to_datetime(series, errors=errors)
+    if getattr(dt.dtype, "tz", None) is not None:
+        dt = dt.dt.tz_convert("Asia/Tokyo").dt.tz_localize(None)
+    return dt
+
+
+def _normalize_ts_scalar(ts: object) -> pd.Timestamp:
+    """Normalize scalar timestamp to tz-naive JST."""
+    t = pd.Timestamp(ts)
+    if t.tzinfo is not None:
+        t = t.tz_convert("Asia/Tokyo").tz_localize(None)
+    return t
+
+
 def _logit(p: np.ndarray) -> np.ndarray:
     pc = _clip_prob(p)
     return np.log(pc / (1.0 - pc))
@@ -415,9 +431,9 @@ class QuarterlySlidingStageB:
     ) -> None:
         """Strictly verify optional `p_raw_fit_at` / `p_raw_ready_at` <= `cutoff_ts`."""
         cutoff_ts = (
-            pd.to_datetime(work[cutoff_col], errors="coerce")
+            _normalize_ts_series(work[cutoff_col], errors="coerce")
             if cutoff_col in work.columns
-            else work["race_date"]
+            else _normalize_ts_series(work["race_date"], errors="coerce")
         )
         if cutoff_ts.isna().any():
             raise ValueError(f"[{tag}] Non-parseable cutoff timestamps detected")
@@ -425,7 +441,7 @@ class QuarterlySlidingStageB:
         for col_name in (p_raw_fit_at_col, p_raw_ready_at_col):
             if col_name not in work.columns:
                 continue
-            ts = pd.to_datetime(work[col_name], errors="coerce")
+            ts = _normalize_ts_series(work[col_name], errors="coerce")
             if ts.isna().any():
                 raise ValueError(f"[{tag}] Missing/NaT values detected in causal timestamp column '{col_name}'")
             bad = ts > cutoff_ts
@@ -463,8 +479,10 @@ class QuarterlySlidingStageB:
             raise ValueError(f"Missing required columns: {sorted(missing)}")
 
         work = df.copy()
-        work["race_date"] = pd.to_datetime(work["race_date"])
-        work["label_available_at"] = pd.to_datetime(work["label_available_at"])
+        work["race_date"] = _normalize_ts_series(work["race_date"])
+        work["label_available_at"] = _normalize_ts_series(work["label_available_at"])
+        if "cutoff_ts" in work.columns:
+            work["cutoff_ts"] = _normalize_ts_series(work["cutoff_ts"])
         if "refunded" not in work.columns:
             work["refunded"] = False
 
@@ -486,7 +504,7 @@ class QuarterlySlidingStageB:
         logs: List[StageBQuarterLog] = []
 
         for qt_raw in quarter_starts:
-            qt = pd.Timestamp(qt_raw)
+            qt = _normalize_ts_scalar(qt_raw)
             q_end = qt + pd.DateOffset(months=3)
             fwd = work.loc[work["race_date"].ge(qt) & work["race_date"].lt(q_end)].copy()
             if fwd.empty:
@@ -596,12 +614,14 @@ class QuarterlySlidingStageB:
             return pd.DataFrame(), []
 
         work = df.copy()
-        work["race_date"] = pd.to_datetime(work["race_date"])
-        work["label_available_at"] = pd.to_datetime(work["label_available_at"])
+        work["race_date"] = _normalize_ts_series(work["race_date"])
+        work["label_available_at"] = _normalize_ts_series(work["label_available_at"])
+        if "cutoff_ts" in work.columns:
+            work["cutoff_ts"] = _normalize_ts_series(work["cutoff_ts"])
         if "refunded" not in work.columns:
             work["refunded"] = False
 
-        target_qts = sorted(pd.Timestamp(q) for q in quarter_starts)
+        target_qts = sorted(_normalize_ts_scalar(q) for q in quarter_starts)
         target_qt_set = set(target_qts)
 
         # Build aligned historical quarters preceding target_qts so calibration hist has OOF p_raw
