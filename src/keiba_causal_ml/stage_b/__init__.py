@@ -1,4 +1,4 @@
-"""Stage B: Quarterly 12-month sliding tabular foundation model calibration (100% Apache-2.0 / MIT stack)."""
+"""Stage B: Quarterly 12-month sliding tabular foundation model calibration (BSD-3 / Apache-2.0 / MIT stack)."""
 
 from .tfm_calibrator import (
     ConditionalRHead,

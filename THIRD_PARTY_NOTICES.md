@@ -4,7 +4,7 @@ This repository contains original MIT-licensed research code and relies exclusiv
 
 | Dependency | License | Role in Pipeline |
 |---|---|---|
-| [TabICLv2](https://github.com/soda-inria/tabicl) | Apache-2.0 | Stage B tabular foundation model (tabular in-context learning) |
+| [TabICLv2](https://github.com/soda-inria/tabicl) | BSD-3-Clause | Stage B tabular foundation model (tabular in-context learning) |
 | [AutoGluon Tabular / Amazon Mitra-v2](https://github.com/autogluon/autogluon) | Apache-2.0 | Stage B tabular foundation model (`MITRA`) |
 | [LightGBM](https://github.com/microsoft/LightGBM) | MIT | Stage A tree ensemble & Stage B baseline comparator |
 | [PyTorch](https://github.com/pytorch/pytorch) | BSD-3-Clause | Stage A past-run sequence & symmetric PairClash Set-Transformer |

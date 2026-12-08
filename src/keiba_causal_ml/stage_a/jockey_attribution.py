@@ -249,7 +249,8 @@ class RetrospectiveJockeyAttributionEngine:
             # 1. Flush ONLY strictly unlocked prior events (unlock_ns < race_cutoff_ns)
             while pending and pending[0][0] < race_cutoff_ns:
                 u_ns, _, jk_id, ev_day, res_rank, top3_ind, spd_res, horse_adj = heapq.heappop(pending)
-                assert u_ns < race_cutoff_ns, f"Causal heap invariant violated: {u_ns} >= {race_cutoff_ns}"
+                if u_ns >= race_cutoff_ns:
+                    raise RuntimeError(f"Causal heap invariant violated: {u_ns} >= {race_cutoff_ns}")
                 max_seen_unlock_global = max(max_seen_unlock_global, u_ns)
                 glicko.update(jk_id, ev_day, res_rank)
                 ewm_all_top3.update(jk_id, ev_day, top3_ind)
@@ -260,7 +261,8 @@ class RetrospectiveJockeyAttributionEngine:
 
             while pending_rider_obs and pending_rider_obs[0][0] < race_cutoff_ns:
                 u_ns, _, h_id, jk_id = heapq.heappop(pending_rider_obs)
-                assert u_ns < race_cutoff_ns, f"Causal rider-obs heap invariant violated: {u_ns} >= {race_cutoff_ns}"
+                if u_ns >= race_cutoff_ns:
+                    raise RuntimeError(f"Causal rider-obs heap invariant violated: {u_ns} >= {race_cutoff_ns}")
                 max_seen_unlock_global = max(max_seen_unlock_global, u_ns)
                 horse_last_jockey[h_id] = jk_id
 

@@ -1,7 +1,7 @@
-"""Stage B quarterly 12-month sliding calibration for TabICLv2 + Mitra-v2 (Apache-2.0 stack).
+"""Stage B quarterly 12-month sliding calibration for TabICLv2 + Mitra-v2 (BSD-3 / Apache-2.0 stack).
 
 Key engineering invariants:
-  1. Permissive open-source stack only: TabICLv2 (Apache-2.0), Mitra-v2 via AutoGluon (Apache-2.0),
+  1. Permissive open-source stack only: TabICLv2 (BSD-3-Clause), Mitra-v2 via AutoGluon (Apache-2.0),
      LightGBM (MIT), PyTorch / scikit-learn (BSD-3).
   2. Live-inference non-degeneracy guard: explicitly checks `max|p_raw - base_p| > 1e-4` before
      calibration so silent fallback to baseline probabilities fails loudly.
@@ -210,7 +210,7 @@ class TabularProbAdapter(Protocol):
 
 
 class TabICLv2Adapter:
-    """Apache-2.0 TabICLv2 classifier adapter (requires optional `tabicl` package)."""
+    """BSD-3-Clause TabICLv2 classifier adapter (requires optional `tabicl` package)."""
 
     def __init__(self, device: str = "cuda", n_estimators: int = 8):
         self.device = device
@@ -221,7 +221,7 @@ class TabICLv2Adapter:
             from tabicl import TabICLClassifier  # type: ignore
         except ImportError as exc:
             raise ImportError(
-                "TabICLv2Adapter requires the Apache-2.0 `tabicl` package (`pip install tabicl`)."
+                "TabICLv2Adapter requires the BSD-3-Clause `tabicl` package (`pip install tabicl`)."
             ) from exc
         clf = TabICLClassifier(device=self.device, n_estimators=self.n_estimators)
         clf.fit(X_train, y_train.astype(int))
@@ -231,8 +231,13 @@ class TabICLv2Adapter:
 class MitraV2Adapter:
     """Apache-2.0 Amazon Mitra-v2 adapter via AutoGluon Tabular (requires optional `autogluon.tabular`)."""
 
-    def __init__(self, time_limit: int = 120):
+    def __init__(self, time_limit: int = 120, hf_model: str = "autogluon/mitra-classifier-2"):
         self.time_limit = int(time_limit)
+        self.hf_model = str(hf_model)
+
+    @property
+    def mitra_hyperparameters(self) -> dict[str, dict[str, object]]:
+        return {"MITRA": {"fine_tune": False, "hf_model": self.hf_model}}
 
     def fit_predict_proba(self, X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray) -> np.ndarray:
         try:
@@ -246,7 +251,7 @@ class MitraV2Adapter:
         tr_df["_target"] = y_train.astype(int)
         te_df = pd.DataFrame(X_test, columns=cols)
         predictor = TabularPredictor(label="_target", problem_type="binary", eval_metric="log_loss", verbosity=0)
-        predictor.fit(tr_df, hyperparameters={"MITRA": {"fine_tune": False}}, time_limit=self.time_limit)
+        predictor.fit(tr_df, hyperparameters=self.mitra_hyperparameters, time_limit=self.time_limit)
         proba = predictor.predict_proba(te_df)
         pos = proba[1] if 1 in proba.columns else proba.iloc[:, -1]
         return _clip_prob(pos.to_numpy(dtype=np.float64))

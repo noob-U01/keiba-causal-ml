@@ -468,3 +468,21 @@ def test_blend_a_filters_and_flat_bankroll_floor() -> None:
     )
     assert sim_floor["sim_stake_yen"].tolist() == [300.0, 300.0, 0.0]
     assert sim_floor["sim_net_balance_yen"].iloc[-1] == pytest.approx(0.0)
+
+
+def test_mitra_v2_adapter_passes_explicit_hf_model_and_jockey_has_no_assert() -> None:
+    import ast
+    from pathlib import Path
+    from keiba_causal_ml.stage_b.tfm_calibrator import MitraV2Adapter
+
+    adapter = MitraV2Adapter(time_limit=60)
+    assert adapter.hf_model == "autogluon/mitra-classifier-2"
+    assert adapter.mitra_hyperparameters == {
+        "MITRA": {"fine_tune": False, "hf_model": "autogluon/mitra-classifier-2"}
+    }
+
+    # Ensure jockey attribution runtime leak checks are not stripped by `python -O`.
+    ja_path = Path(__file__).resolve().parents[1] / "src/keiba_causal_ml/stage_a/jockey_attribution.py"
+    tree = ast.parse(ja_path.read_text(encoding="utf-8"))
+    asserts = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert asserts == []
